@@ -1,194 +1,185 @@
 <?php
 namespace Controller;
 
-use Model\UserLog;
+use Illuminate\Database\Capsule\Manager;
 use Model\Setting;
+use Model\UserLog;
+use Service\BackupSnapshot;
+use Service\CsvExport;
+use Src\Auth\Auth;
+use Src\HttpException;
 use Src\Request;
+use Src\Validator\Validator;
 use Src\View;
 
-class AdminController
+final class AdminController
 {
-    public function activity(): string
+    private const DEFAULTS = [
+        'site_name' => 'Отдел кадров',
+        'site_email' => 'hr@example.test',
+        'site_phone' => '+7 (000) 000-00-00',
+        'site_address' => '',
+        'maintenance_mode' => '0',
+    ];
+
+    public function activity(): View
     {
-        $logs = UserLog::orderBy('created_at', 'desc')->limit(100)->get();
-        return (new View('admin.activity', ['logs' => $logs]))->render();
+        return new View('admin.activity', [
+            'summary' => $this->activitySummary()->get(),
+            'logs' => UserLog::orderByDesc('id')->limit(100)->get(),
+        ]);
     }
 
-    public function backup(): void
+    public function activityReport(): void
     {
-        $dbConfig = app()->settings->getDbSetting();
+        $rows = $this->activitySummary()->cursor()->map(static fn ($row): array => [
+            $row->user_id, $row->user_name, $row->logins, $row->logouts, $row->last_event,
+        ]);
+        CsvExport::send('activity_report_' . date('Y-m-d'), [
+            'ID пользователя', 'Пользователь', 'Входы', 'Выходы', 'Последнее событие',
+        ], $rows);
+    }
 
-        $host = $dbConfig['host'];
-        $database = $dbConfig['database'];
-        $username = $dbConfig['username'];
-        $password = $dbConfig['password'];
+    private function activitySummary(): \Illuminate\Database\Query\Builder
+    {
+        return UserLog::query()->toBase()
+            ->select('user_id', 'user_name')
+            ->selectRaw('SUM(CASE WHEN action = ? THEN 1 ELSE 0 END) AS logins', ['login'])
+            ->selectRaw('SUM(CASE WHEN action = ? THEN 1 ELSE 0 END) AS logouts', ['logout'])
+            ->selectRaw('MAX(created_at) AS last_event')
+            ->groupBy('user_id', 'user_name')->orderByDesc('last_event')->orderBy('user_id');
+    }
 
-        header('Content-Type: application/sql');
-        header('Content-Disposition: attachment; filename="backup_' . $database . '_' . date('Y-m-d_H-i-s') . '.sql"');
+    public function snapshot(): void
+    {
+        (new BackupSnapshot())->download();
+    }
 
-        $command = "mysqldump --host={$host} --user={$username} --password={$password} {$database} 2>&1";
-
-        $output = shell_exec($command);
-
-        if ($output) {
-            echo $output;
-        } else {
-            $this->backupViaPhp($host, $database, $username, $password);
+    public function restore(Request $request): View|string
+    {
+        if ($request->method === 'GET' || $request->method === 'HEAD') {
+            return new View('admin.restore');
         }
-        exit();
-    }
 
-    private function backupViaPhp($host, $database, $username, $password): void
-    {
+        $file = $request->files()['backup'] ?? [];
+        if ($request->get('confirm_restore') !== 'yes' || ($file['error'] ?? null) !== UPLOAD_ERR_OK
+            || !is_string($file['tmp_name'] ?? null) || !is_uploaded_file($file['tmp_name'])) {
+            http_response_code(422);
+            return new View('admin.restore', ['message' => 'Выберите файл допустимого размера и подтвердите замену данных.']);
+        }
+
         try {
-            $pdo = new \PDO("mysql:host={$host};dbname={$database}", $username, $password);
-            $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
-
-            $tables = $pdo->query("SHOW TABLES")->fetchAll(\PDO::FETCH_COLUMN);
-
-            $output = "-- Backup created: " . date('Y-m-d H:i:s') . "\n";
-            $output .= "-- Database: {$database}\n\n";
-            $output .= "SET FOREIGN_KEY_CHECKS=0;\n\n";
-
-            foreach ($tables as $table) {
-                $create = $pdo->query("SHOW CREATE TABLE {$table}")->fetch(\PDO::FETCH_ASSOC);
-                $output .= "DROP TABLE IF EXISTS `{$table}`;\n";
-                $output .= $create['Create Table'] . ";\n\n";
-
-                $rows = $pdo->query("SELECT * FROM {$table}");
-                while ($row = $rows->fetch(\PDO::FETCH_ASSOC)) {
-                    $values = array_map(function($value) use ($pdo) {
-                        return $value === null ? 'NULL' : $pdo->quote($value);
-                    }, $row);
-                    $output .= "INSERT INTO `{$table}` VALUES (" . implode(', ', $values) . ");\n";
-                }
-                $output .= "\n";
-            }
-
-            $output .= "SET FOREIGN_KEY_CHECKS=1;\n";
-
-            echo $output;
-
-        } catch (\PDOException $e) {
-            echo "-- Ошибка экспорта: " . $e->getMessage();
+            (new BackupSnapshot())->restore($file['tmp_name']);
+        } catch (HttpException $error) {
+            http_response_code($error->getCode());
+            return new View('admin.restore', ['message' => $error->getMessage()]);
         }
+
+        Auth::logout();
+        app()->route->redirect('/login?restored=1');
+        return '';
     }
 
     public function exportLogs(): void
     {
-        $logs = UserLog::orderBy('created_at', 'desc')->get();
-
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="audit_log_' . date('Y-m-d_H-i-s') . '.csv"');
-
-        $output = fopen('php://output', 'w');
-
-        fprintf($output, chr(0xEF).chr(0xBB).chr(0xBF));
-
-        fputcsv($output, [
-            'ID',
-            'ID пользователя',
-            'Пользователь',
-            'Действие',
-            'IP адрес',
-            'Дата и время'
+        $rows = UserLog::lazyById()->map(static fn (UserLog $log): array => [
+            $log->id, $log->user_id, $log->user_name, $log->action, $log->ip_address, $log->created_at,
         ]);
-
-        foreach ($logs as $log) {
-            $actionText = $log->action == 'login' ? '🔓 Вход' : '🔒 Выход';
-
-            fputcsv($output, [
-                $log->id,
-                $log->user_id,
-                $log->user_name,
-                $actionText,
-                $log->ip_address ?? '-',
-                date('d.m.Y H:i:s', strtotime($log->created_at))
-            ]);
-        }
-
-        fclose($output);
-        exit();
+        CsvExport::send('audit_log_' . date('Y-m-d_H-i-s'), [
+            'ID', 'ID пользователя', 'Пользователь', 'Действие', 'IP адрес', 'Дата и время',
+        ], $rows);
     }
 
-    public function restoreForm(): string
+    public function backup(): void
     {
-        return (new View('admin.restore'))->render();
-    }
-
-    public function restore(Request $request): string
-    {
-        $file = $request->files()['backup_file'] ?? null;
-
-        if (!$file || $file['error'] !== UPLOAD_ERR_OK) {
-            return (new View('admin.restore', ['message' => 'Ошибка загрузки файла', 'type' => 'danger']))->render();
-        }
-
-        $dbConfig = app()->settings->getDbSetting();
-
-        try {
-            $pdo = new \PDO(
-                "mysql:host={$dbConfig['host']};dbname={$dbConfig['database']}",
-                $dbConfig['username'],
-                $dbConfig['password']
-            );
-            $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
-
-            $sql = file_get_contents($file['tmp_name']);
-
-            $queries = array_filter(array_map('trim', explode(";\n", $sql)));
-
-            $pdo->exec("SET FOREIGN_KEY_CHECKS = 0");
-
-            foreach ($queries as $query) {
-                if (!empty($query)) {
-                    $pdo->exec($query);
+        $db = Manager::connection();
+        $pdo = $db->getPdo();
+        $date = date('Y-m-d_H-i-s');
+        if ($db->getDriverName() === 'sqlite') {
+            $directory = dirname(__DIR__, 2) . '/storage';
+            if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
+                throw new \RuntimeException('Backup directory unavailable');
+            }
+            $file = $directory . '/backup-' . bin2hex(random_bytes(16)) . '.sqlite';
+            try {
+                $pdo->exec('VACUUM INTO ' . $pdo->quote($file));
+                $this->backupHeaders('application/vnd.sqlite3', "backup_$date.sqlite");
+                readfile($file);
+            } finally {
+                if (is_file($file)) {
+                    unlink($file);
                 }
             }
+            return;
+        }
 
-            $pdo->exec("SET FOREIGN_KEY_CHECKS = 1");
-
-            return (new View('admin.restore', ['message' => '✅ База данных успешно восстановлена!', 'type' => 'success']))->render();
-
-        } catch (\PDOException $e) {
-            return (new View('admin.restore', ['message' => '❌ Ошибка восстановления: ' . $e->getMessage(), 'type' => 'danger']))->render();
+        $tables = $pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->fetchAll(\PDO::FETCH_COLUMN);
+        $output = fopen('php://temp', 'w+b');
+        try {
+            fwrite($output, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n");
+            $pdo->beginTransaction();
+            foreach ($tables as $table) {
+                $quote = chr(96);
+                $identifier = $quote . str_replace($quote, $quote . $quote, $table) . $quote;
+                $create = $pdo->query("SHOW CREATE TABLE $identifier")->fetch(\PDO::FETCH_ASSOC);
+                fwrite($output, "DROP TABLE IF EXISTS $identifier;\n" . $create['Create Table'] . ";\n");
+                $rows = $pdo->query("SELECT * FROM $identifier");
+                while (($row = $rows->fetch(\PDO::FETCH_NUM)) !== false) {
+                    $values = array_map(static fn ($value) => $value === null ? 'NULL' : $pdo->quote((string) $value), $row);
+                    fwrite($output, "INSERT INTO $identifier VALUES (" . implode(', ', $values) . ");\n");
+                }
+            }
+            $pdo->commit();
+            fwrite($output, "SET FOREIGN_KEY_CHECKS=1;\n");
+            rewind($output);
+            $this->backupHeaders('application/sql', "backup_$date.sql");
+            fpassthru($output);
+        } finally {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            fclose($output);
         }
     }
-    public function settings(): string
-    {
-        $settings = [
-            'site_name' => Setting::get('site_name', 'Отдел кадров'),
-            'site_email' => Setting::get('site_email', 'hr@company.ru'),
-            'site_phone' => Setting::get('site_phone', '+7 (495) 123-45-67'),
-            'site_address' => Setting::get('site_address', 'г. Москва, ул. Примерная, д. 1'),
-            'maintenance_mode' => Setting::get('maintenance_mode', '0'),
-        ];
 
-        return (new View('admin.settings', ['settings' => $settings]))->render();
+    private function backupHeaders(string $type, string $filename): void
+    {
+        header('Content-Type: ' . $type);
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Cache-Control: no-store');
     }
 
-    // Сохранение настроек
-    public function saveSettings(Request $request): string
+    public function settings(): View
     {
-        $fields = ['site_name', 'site_email', 'site_phone', 'site_address', 'maintenance_mode'];
+        $settings = [];
+        foreach (self::DEFAULTS as $field => $default) {
+            $settings[$field] = Setting::get($field, $default);
+        }
+        return new View('admin.settings', compact('settings'));
+    }
 
-        foreach ($fields as $field) {
-            $value = $request->get($field);
-            if ($value !== null) {
+    public function saveSettings(Request $request): View|string
+    {
+        $settings = array_intersect_key($request->all(), self::DEFAULTS);
+        $validator = new Validator($settings, [
+            'site_name' => ['required', 'length:1,120'],
+            'site_email' => ['required', 'length:1,254', 'email'],
+            'site_phone' => ['length:1,30'],
+            'site_address' => ['length:1,255'],
+            'maintenance_mode' => ['choice:0,1'],
+        ]);
+        if ($validator->fails()) {
+            http_response_code(422);
+            return new View('admin.settings', [
+                'settings' => $settings, 'message' => $validator->message(), 'type' => 'danger',
+            ]);
+        }
+        Manager::connection()->transaction(static function () use ($settings): void {
+            foreach ($settings as $field => $value) {
                 Setting::set($field, $value);
             }
-        }
-
-        return (new View('admin.settings', [
-            'settings' => [
-                'site_name' => Setting::get('site_name'),
-                'site_email' => Setting::get('site_email'),
-                'site_phone' => Setting::get('site_phone'),
-                'site_address' => Setting::get('site_address'),
-                'maintenance_mode' => Setting::get('maintenance_mode'),
-            ],
-            'message' => '✅ Настройки сохранены!',
-            'type' => 'success'
-        ]))->render();
+        });
+        app()->route->redirect('/admin/settings');
+        return '';
     }
 }

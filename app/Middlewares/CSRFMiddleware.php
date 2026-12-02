@@ -1,19 +1,21 @@
 <?php
 namespace Middlewares;
-use Exception;
+
+use Src\HttpException;
 use Src\Request;
 use Src\Session;
-class CSRFMiddleware
+
+final class CSRFMiddleware
 {
-    public function handle(Request $request): void
+    public function handle(Request $request): Request
     {
-        if ($request->method !== 'POST') {
-            return;
+        if (!in_array($request->method, ['GET', 'HEAD', 'OPTIONS'], true)) {
+            $saved = Session::get('csrf_token');
+            $received = $request->get('csrf_token');
+            if (!is_string($saved) || !is_string($received) || !hash_equals($saved, $received)) {
+                throw new HttpException('Обновите страницу и повторите отправку формы', 403);
+            }
         }
-        if (empty($request->get('csrf_token')) ||
-            $request->get('csrf_token')!==Session::get('csrf_token'))
-        {
-            throw new Exception('Request not authorized');
-        }
+        return $request;
     }
 }

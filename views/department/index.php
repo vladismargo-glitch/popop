@@ -23,16 +23,9 @@
                 <td><?= $department->id ?></td>
                 <td><?= htmlspecialchars($department->name) ?></td>
                 <td>
-                    <?php
-                    $types = [
-                        'teaching' => 'Преподавательский',
-                        'support' => 'Учебно-вспомогательный',
-                        'administrative' => 'Административно-хозяйственный'
-                    ];
-                    echo $types[$department->type] ?? $department->type;
-                    ?>
+                    <?= htmlspecialchars(\Model\Department::TYPES[$department->type] ?? $department->type) ?>
                 </td>
-                <td><?= $department->employees->count() ?></td>
+                <td><?= $department->employees_count ?></td>
                 <td>
                     <!-- Просмотр сотрудников подразделения -->
                     <a href="<?= app()->route->getUrl('/employees?department_id=' . $department->id) ?>" class="btn btn-info btn-sm">Сотрудники</a>

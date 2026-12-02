@@ -1,7 +1,7 @@
 <h2>Добавление нового подразделения</h2>
 
 <?php if (isset($message)): ?>
-    <div class="alert alert-danger"><?= $message ?></div>
+    <div class="alert alert-danger"><?= htmlspecialchars($message) ?></div>
 <?php endif; ?>
 
 <form method="post" action="<?= app()->route->getUrl('/departments/store') ?>" class="card">

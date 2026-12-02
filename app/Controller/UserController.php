@@ -1,73 +1,113 @@
 <?php
-
 namespace Controller;
 
+use Illuminate\Database\UniqueConstraintViolationException;
+use Model\Employee;
 use Model\User;
+use Service\Accounts;
+use Src\Auth\Auth;
+use Src\HttpException;
 use Src\Request;
 use Src\View;
 
-class UserController
+final class UserController
 {
-    public function index(): string
+    public function index(): View
     {
-        $users = User::all();
-        return (new View('user.index', ['users' => $users]))->render();
+        return new View('user.index', ['users' => User::with('employee')->orderBy('login')->get()]);
     }
 
-    public function create(): string
+    public function create(): View
     {
-        return (new View('user.create'))->render();
+        return new View('user.create', ['employees' => $this->availableEmployees()]);
     }
 
-    public function store(Request $request): string
+    public function store(Request $request): View|string
     {
-        $name = $request->get('name');
-        $login = $request->get('login');
-        $password = $request->get('password');
         $role = $request->get('role');
-
-        // Проверка на пустые поля
-        if (empty($name) || empty($login) || empty($password)) {
-            return (new View('user.create', ['message' => 'Все поля обязательны для заполнения']))->render();
-        }
-
-        $existingUser = User::where('login', $login)->first();
-        if ($existingUser) {
-            return (new View('user.create', ['message' => 'Пользователь с таким логином уже существует']))->render();
-        }
-
-        $user = new User();
-        $user->name = $name;
-        $user->login = $login;
-        $user->password = md5($password);
-        $user->role = $role ?? 'guest';
-
-        if ($user->save()) {
-            app()->route->redirect('/users');
-            return '';
-        }
-
-        return (new View('user.create', ['message' => 'Ошибка создания пользователя']))->render();
-    }
-
-    public function setRole(Request $request): string
-    {
-        $user = User::find($request->get('id'));
-        if ($user && $user->login !== 'admin') {
-            $user->role = $request->get('role');
-            $user->save();
+        $employeeId = $this->employeeId($request);
+        $error = match (true) {
+            $employeeId === false => 'Выберите существующую карточку сотрудника.',
+            !is_string($role) => 'Выберите роль.',
+            default => (new Accounts())->create($request->all(), $role, $employeeId),
+        };
+        if ($error !== null) {
+            http_response_code(422);
+            return new View('user.create', ['employees' => $this->availableEmployees(), 'message' => $error]);
         }
         app()->route->redirect('/users');
         return '';
     }
 
-    public function destroy(Request $request): string
+    public function linkEmployee(Request $request): View|string
+    {
+        $user = User::find($request->get('id')) ?? throw new HttpException('Пользователь не найден', 404);
+        $message = null;
+        if ($request->method === 'POST') {
+            $employeeId = $this->employeeId($request);
+            if ($employeeId === false) {
+                $message = 'Выберите существующую карточку сотрудника.';
+            } else {
+                try {
+                    $user->update(['employee_id' => $employeeId]);
+                    app()->route->redirect('/users');
+                    return '';
+                } catch (UniqueConstraintViolationException) {
+                    $message = 'Эта карточка уже связана с другим аккаунтом.';
+                }
+            }
+            http_response_code(422);
+        }
+
+        return new View('user.employee', [
+            'user' => $user, 'employees' => $this->availableEmployees($user), 'message' => $message,
+        ]);
+    }
+
+    public function setRole(Request $request): void
+    {
+        $user = $this->manageableUser($request);
+        $role = $request->get('role');
+        if (!in_array($role, User::ROLES, true)) {
+            throw new HttpException('Недопустимая роль', 422);
+        }
+        $user->update(['role' => $role]);
+        app()->route->redirect('/users');
+    }
+
+    public function destroy(Request $request): void
+    {
+        $this->manageableUser($request)->delete();
+        app()->route->redirect('/users');
+    }
+
+    private function manageableUser(Request $request): User
     {
         $user = User::find($request->get('id'));
-        if ($user && $user->login !== 'admin') {
-            $user->delete();
+        if (!$user) {
+            throw new HttpException('Пользователь не найден', 404);
         }
-        app()->route->redirect('/users');
-        return '';
+        if ($user->id === Auth::user()->getId() || $user->hasRole('admin')) {
+            throw new HttpException('Эту учётную запись нельзя изменить этим действием', 403);
+        }
+        return $user;
+    }
+
+    private function availableEmployees(?User $user = null)
+    {
+        return Employee::query()
+            ->whereNotIn('id', User::query()->whereNotNull('employee_id')
+                ->when($user, static fn ($query) => $query->where('id', '<>', $user->id))->select('employee_id'))
+            ->orderBy('last_name')->orderBy('first_name')->get();
+    }
+
+    private function employeeId(Request $request): int|false|null
+    {
+        $value = $request->get('employee_id');
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        return $id !== false && Employee::whereKey($id)->exists() ? $id : false;
     }
 }

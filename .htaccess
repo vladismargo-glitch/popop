@@ -1,4 +1,5 @@
-<IfModule mod_rewrite.c>
 RewriteEngine On
-RewriteRule ^(.*)$ public/$1 [L]
-</IfModule>
+RewriteRule ^(?:app|bin|config|core|database|packages|routes|storage|tests|vendor|views)(?:/|$) - [F,NC]
+RewriteRule (^|/)\. - [F]
+RewriteRule \.(?:log|json|lock|sqlite|md|xml)$ - [F,NC]
+RewriteRule ^(?!public(?:/|$))(.*)$ public/$1 [L]

@@ -1,25 +1,15 @@
 <?php
-const DIR_CONFIG = '/../config';
+require_once dirname(__DIR__) . '/vendor/autoload.php';
 
-require_once __DIR__ . '/../vendor/autoload.php';
-
-function getConfigs(string $path = DIR_CONFIG): array
+function app(): Src\Application
 {
-    $settings = [];
-    foreach (scandir(__DIR__ . $path) as $file) {
-        $name = explode('.', $file)[0];
-        if (!empty($name)) {
-            $settings[$name] = include __DIR__ . "$path/$file";
-        }
-    }
-    return $settings;
-}
-
-require_once __DIR__ . '/../routes/web.php';
-$app = new Src\Application(new Src\Settings(getConfigs()));
-//Функция возвращает глобальный экземпляр приложения
-function app() {
     global $app;
     return $app;
 }
-return $app;
+
+$config = dirname(__DIR__) . '/config';
+return $GLOBALS['app'] = new Src\Application(new Src\Settings([
+    'app' => require $config . '/app.php',
+    'db' => require $config . '/db.php',
+    'path' => require $config . '/path.php',
+]));

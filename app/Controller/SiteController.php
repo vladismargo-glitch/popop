@@ -1,67 +1,43 @@
 <?php
 namespace Controller;
 
-use Model\User;
+use Service\Accounts;
 use Src\Auth\Auth;
 use Src\Request;
 use Src\View;
-use Src\Validator\Validator;
 
-class SiteController
+final class SiteController
 {
-    // Главная страница
-    public function index(): string
+    public function index(): View
     {
-        return (new View('site.index'))->render();  // ИСПРАВЛЕНО: добавили ->render()
+        return new View('site.index');
     }
 
-    public function signup(Request $request): string
+    public function signup(Request $request): View|string
     {
         if ($request->method === 'POST') {
-            $validator = new Validator($request->all(), [
-                'name' => ['required'],
-                'login' => ['required', 'unique:users,login'],
-                'password' => ['required']
-            ], [
-                'required' => 'Поле :field пусто',
-                'unique' => 'Поле :field должно быть уникально'
-            ]);
-
-            if ($validator->fails()) {
-                return (new View('site.signup', [
-                    'message' => json_encode($validator->errors(), JSON_UNESCAPED_UNICODE)
-                ]))->render();
+            $error = (new Accounts())->create($request->all(), 'guest');
+            if ($error !== null) {
+                http_response_code(422);
+                return new View('site.signup', ['message' => $error]);
             }
-
-            $user = new User();
-            $user->name = $request->get('name');
-            $user->login = $request->get('login');
-            $user->password = md5($request->get('password'));
-            $user->role = 'guest';
-
-            if ($user->save()) {
-                app()->route->redirect('/login');
-                return '';
-            }
-
-            return (new View('site.signup', ['message' => 'Ошибка регистрации']))->render();
+            app()->route->redirect('/login');
+            return '';
         }
-
-        return (new View('site.signup'))->render();
+        return new View('site.signup');
     }
 
-    public function login(Request $request): string
+    public function login(Request $request): View|string
     {
-        if ($request->method === 'GET') {
-            return (new View('site.login'))->render();
+        if ($request->method === 'GET' || $request->method === 'HEAD') {
+            return new View('site.login', ['restored' => $request->get('restored') === '1']);
         }
-
         if (Auth::attempt($request->all())) {
             app()->route->redirect('/');
             return '';
         }
-
-        return (new View('site.login', ['message' => 'Неправильные логин или пароль']))->render();
+        http_response_code(422);
+        return new View('site.login', ['message' => 'Неправильные логин или пароль']);
     }
 
     public function logout(): void

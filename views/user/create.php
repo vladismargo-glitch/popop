@@ -1,7 +1,7 @@
 <h2>Добавление нового пользователя</h2>
 
 <?php if (isset($message)): ?>
-    <div class="alert alert-danger"><?= $message ?></div>
+    <div class="alert alert-danger"><?= htmlspecialchars($message) ?></div>
 <?php endif; ?>
 
 <form method="post" action="<?= app()->route->getUrl('/users/store') ?>" class="card">
@@ -26,11 +26,20 @@
         <label class="form-label">Роль</label>
         <select name="role" class="form-control">
             <option value="guest">👤 Гость</option>
-            <option value="hr">📋 HR-специалист</option>
+            <option value="hr" selected>📋 HR-специалист</option>
             <option value="admin">👑 Администратор</option>
         </select>
     </div>
 
+    <label class="form-group">
+        <span class="form-label">Карточка сотрудника</span>
+        <select name="employee_id" class="form-control">
+            <option value="">Без карточки</option>
+            <?php foreach ($employees as $employee): ?>
+                <option value="<?= (int) $employee->id ?>"><?= htmlspecialchars($employee->full_name) ?></option>
+            <?php endforeach; ?>
+        </select>
+    </label>
     <button type="submit" class="btn btn-primary">Создать пользователя</button>
     <a href="<?= app()->route->getUrl('/users') ?>" class="btn btn-secondary">Отмена</a>
 </form>

@@ -1,19 +1,44 @@
 <?php
 namespace Src;
 
-use Error;
-
 class Request
 {
-    protected array $body = [];
-    public string $method = '';
-    public array $headers = [];
+    protected array $body;
+    public string $method;
+    public array $headers;
 
-    public function __construct()
+    public function __construct(?array $data = null, ?string $method = null, ?array $headers = null)
     {
-        $this->body = $_REQUEST;
-        $this->method = $_SERVER['REQUEST_METHOD'];
-        $this->headers = getallheaders() ?? [];
+        $this->method = $method ?? $_SERVER['REQUEST_METHOD'] ?? 'GET';
+        $this->headers = array_change_key_case($headers ?? (function_exists('getallheaders') ? getallheaders() : []));
+        $this->body = $data ?? ($this->method === 'GET' || $this->method === 'HEAD' ? $_GET : $_POST);
+    }
+
+    public function readJson(): void
+    {
+        $type = strtolower(trim(explode(';', $this->header('content-type') ?? '')[0]));
+        if ($type !== 'application/json') {
+            return;
+        }
+
+        $raw = file_get_contents('php://input', false, null, 0, 16385);
+        if ($raw === false || strlen($raw) > 16384) {
+            throw new HttpException('Слишком большой запрос', 413);
+        }
+        try {
+            $body = json_decode($raw, false, 32, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            throw new HttpException('Некорректный JSON', 400);
+        }
+        if (!$body instanceof \stdClass) {
+            throw new HttpException('Ожидается объект JSON', 400);
+        }
+        $this->body = (array) $body;
+    }
+
+    public function header(string $name): ?string
+    {
+        return $this->headers[strtolower($name)] ?? null;
     }
 
     public function all(): array
@@ -21,12 +46,12 @@ class Request
         return $this->body;
     }
 
-    public function set($field, $value): void
+    public function set(string $field, mixed $value): void
     {
         $this->body[$field] = $value;
     }
 
-    public function get($field)
+    public function get(string $field): mixed
     {
         return $this->body[$field] ?? null;
     }
@@ -36,11 +61,8 @@ class Request
         return $_FILES;
     }
 
-    public function __get($key)
+    public function __get(string $key): mixed
     {
-        if (array_key_exists($key, $this->body)) {
-            return $this->body[$key];
-        }
-        return null;
+        return $this->get($key);
     }
 }

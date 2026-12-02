@@ -5,6 +5,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Setting extends Model
 {
+    public const SESSION_REVISION = 'session_revision';
+
     public $timestamps = true;
 
     protected $fillable = [

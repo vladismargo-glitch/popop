@@ -1,13 +1,17 @@
 <?php
 namespace Middlewares;
+
 use Src\Auth\Auth;
 use Src\Request;
-class AuthMiddleware
+
+final class AuthMiddleware
 {
-    public function handle(Request $request)
+    public function handle(Request $request): bool
     {
- if (!Auth::check()) {
-     app()->route->redirect('/login');
- }
- }
+        if (Auth::check()) {
+            return true;
+        }
+        app()->route->redirect('/login');
+        return false;
+    }
 }

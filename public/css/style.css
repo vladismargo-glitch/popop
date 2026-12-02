@@ -323,3 +323,6 @@ textarea.form-control {
 .text-muted {
     color: #6c757d;
 }
+.inline-form { display: inline-block; }
+.table-responsive { overflow-x: auto; }
+.employee-thumb { display: inline-block; object-fit: cover; vertical-align: middle; border-radius: 4px; }

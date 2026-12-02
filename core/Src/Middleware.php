@@ -1,77 +1,46 @@
 <?php
 namespace Src;
 
-use FastRoute\RouteCollector;
-use FastRoute\RouteParser\Std;
 use FastRoute\DataGenerator\MarkBased;
 use FastRoute\Dispatcher\MarkBased as Dispatcher;
+use FastRoute\RouteCollector;
+use FastRoute\RouteParser\Std;
 use Src\Traits\SingletonTrait;
 
-class Middleware
+final class Middleware
 {
-    // Используем трейт
     use SingletonTrait;
 
     private RouteCollector $middlewareCollector;
 
-    public function add($httpMethod, string $route, array $action): void
-    {
-        $this->middlewareCollector->addRoute($httpMethod, $route, $action);
-    }
-
-    public function group(string $prefix, callable $callback): void
-    {
-        $this->middlewareCollector->addGroup($prefix, $callback);
-    }
-
-    // Конструктор скрыт. Вызывается только один раз
     private function __construct()
     {
         $this->middlewareCollector = new RouteCollector(new Std(), new MarkBased());
     }
 
-    // Запуск всех middlewares
-    public function go(string $httpMethod, string $uri, Request $request): Request
+    public function add(string|array $method, string $route, array $middlewares): void
     {
-        return $this->runMiddlewares($httpMethod, $uri, $this->runAppMiddlewares($request));
+        $this->middlewareCollector->addRoute($method, $route, $middlewares);
     }
 
-    // Запуск всех middlewares для текущего маршрута
-    public function runMiddlewares(string $httpMethod, string $uri, Request $request): Request
+    public function go(string $method, string $uri, Request $request, bool $api = false): ?Request
     {
-        // Получаем список всех разрешенных классов middlewares из настроек приложения
-        $routeMiddleware = app()->settings->app['routeMiddleware'];
-
-        // Перебираем все middlewares для текущего адреса
-        foreach ($this->getMiddlewaresForRoute($httpMethod, $uri) as $middleware) {
-            $args = explode(':', $middleware);
-            // Создаем объект и вызываем метод handle
-            (new $routeMiddleware[$args[0]])->handle($request, $args[1] ?? null);
+        $config = app()->settings->app;
+        foreach ($config[$api ? 'apiMiddleware' : 'routeAppMiddleware'] as $class) {
+            $request = (new $class())->handle($request);
         }
 
-        // Возвращаем итоговый request
-        return $request;
-    }
-
-    // Запуск всех глобальных middlewares
-    private function runAppMiddlewares(Request $request): Request
-    {
-        // Получаем список всех разрешенных классов middlewares из настроек приложения
-        $routeAppMiddleware = app()->settings->app['routeAppMiddleware'] ?? [];
-
-        // Перебираем и запускаем их
-        foreach ($routeAppMiddleware as $name => $class) {
-            $args = explode('!', $name);
-            $request = (new $class)->handle($request, $args[1] ?? null) ?? $request;
+        $dispatcher = new Dispatcher($this->middlewareCollector->getData());
+        $result = $dispatcher->dispatch($method, $uri);
+        if ($result[0] === Dispatcher::FOUND) {
+            foreach ($result[1] as $middleware) {
+                [$name, $argument] = array_pad(explode(':', $middleware, 2), 2, null);
+                $class = $config['routeMiddleware'][$name];
+                if ((new $class())->handle($request, $argument) === false) {
+                    return null;
+                }
+            }
         }
-
         return $request;
-    }
-
-    // Поиск middlewares по адресу
-    private function getMiddlewaresForRoute(string $httpMethod, string $uri): array
-    {
-        $dispatcherMiddleware = new Dispatcher($this->middlewareCollector->getData());
-        return $dispatcherMiddleware->dispatch($httpMethod, $uri)[1] ?? [];
     }
 }

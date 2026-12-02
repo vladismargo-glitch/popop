@@ -1,12 +1,15 @@
 <h2>Настройки системы</h2>
+<div class="btn-group">
+    <a class="btn btn-secondary" href="<?= app()->route->getUrl('/admin/restore') ?>">Резервное копирование и восстановление</a>
+</div>
 
 <?php if (isset($message)): ?>
     <div class="alert alert-<?= $type ?? 'success' ?>">
-        <?= $message ?>
+        <?= htmlspecialchars($message) ?>
     </div>
 <?php endif; ?>
 
-<form method="post" action="<?= app()->route->getUrl('/admin/settings') ?>" class="card">
+<form method="post" action="<?= app()->route->getUrl('/admin/save-settings') ?>" class="card">
     <input type="hidden" name="csrf_token" value="<?= app()->auth::generateCSRF() ?>">
 
     <div class="form-group">
@@ -51,5 +54,5 @@
 <div class="card" style="margin-top: 20px;">
     <div class="card-title">Информация о системе</div>
     <p><strong>Версия PHP:</strong> <?= phpversion() ?></p>
-    <p><strong>Сервер:</strong> <?= $_SERVER['SERVER_SOFTWARE'] ?? 'Неизвестно' ?></p>
+    <p><strong>Сервер:</strong> <?= htmlspecialchars($_SERVER['SERVER_SOFTWARE'] ?? 'Неизвестно') ?></p>
 </div>

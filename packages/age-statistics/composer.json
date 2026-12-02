@@ -1,0 +1,15 @@
+{
+    "name": "vladismargo-glitch/age-statistics",
+    "description": "Age statistics from ISO birth dates",
+    "version": "1.0.0",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2",
+        "vladismargo-glitch/collect": "^1.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Popop\\Statistics\\": "src/"
+        }
+    }
+}

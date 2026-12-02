@@ -1,6 +1,6 @@
 <?php
 return [
-    'root' => '',
+    'root' => trim(getenv('APP_BASE_PATH') ?: '', '/'),
     'classes' => [
         'app',
         'core'

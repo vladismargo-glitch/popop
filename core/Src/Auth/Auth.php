@@ -1,44 +1,62 @@
 <?php
 namespace Src\Auth;
 
-use Src\Session;
+use Model\Setting;
 use Model\UserLog;
+use Src\Session;
 
 class Auth
 {
-    private static IdentityInterface $user;
-    private static bool $logged = false;
+    private static IdentityInterface $identity;
+    private static ?IdentityInterface $bearerUser = null;
 
-    public static function init(IdentityInterface $user): void
+    public static function init(IdentityInterface $identity): void
     {
-        self::$user = $user;
-        if (self::user()) {
-            self::$user = self::user();
-            self::$logged = true;
-        }
+        self::$identity = $identity;
+        self::$bearerUser = null;
     }
 
     public static function login(IdentityInterface $user): void
     {
-        self::$user = $user;
-        Session::set('id', self::$user->getId());
-        self::log('login');
-        self::$logged = true;
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
+        Session::clear('csrf_token');
+        Session::set('id', $user->getId());
+        Session::set('revision', Setting::get(Setting::SESSION_REVISION, '0'));
+        self::log($user, 'login');
+    }
+
+    public static function authenticate(array $credentials): ?IdentityInterface
+    {
+        return self::$identity->attemptIdentity($credentials);
     }
 
     public static function attempt(array $credentials): bool
     {
-        if ($user = self::$user->attemptIdentity($credentials)) {
-            self::login($user);
-            return true;
+        $user = self::authenticate($credentials);
+        if ($user === null) {
+            return false;
         }
-        return false;
+        self::login($user);
+        return true;
     }
 
-    public static function user()
+    public static function useBearer(IdentityInterface $user): void
     {
-        $id = Session::get('id') ?? 0;
-        return self::$user->findIdentity($id);
+        self::$bearerUser = $user;
+    }
+
+    public static function user(): ?IdentityInterface
+    {
+        $id = Session::get('id');
+        if (self::$bearerUser !== null) {
+            return self::$bearerUser;
+        }
+        if ($id === null || (Session::get('revision') ?? '0') !== Setting::get(Setting::SESSION_REVISION, '0')) {
+            return null;
+        }
+        return self::$identity->findIdentity((int) $id);
     }
 
     public static function check(): bool
@@ -48,34 +66,33 @@ class Auth
 
     public static function logout(): bool
     {
-        self::log('logout');
+        if ($user = self::user()) {
+            self::log($user, 'logout');
+        }
+        self::$bearerUser = null;
         Session::clear('id');
-        self::$logged = false;
+        Session::clear('revision');
+        Session::clear('csrf_token');
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
         return true;
     }
 
     public static function generateCSRF(): string
     {
-        if (!Session::get('csrf_token')) {
-            $token = md5(time());
-            Session::set('csrf_token', $token);
-        }
-        return Session::get('csrf_token');
+        $token = Session::get('csrf_token') ?? bin2hex(random_bytes(32));
+        Session::set('csrf_token', $token);
+        return $token;
     }
 
-    private static function log($action): void
+    private static function log(IdentityInterface $user, string $action): void
     {
-        if (self::$logged && $action === 'login') {
-            return;
-        }
-
-        if (self::user()) {
-            UserLog::create([
-                'user_id' => self::user()->getId(),
-                'user_name' => self::user()->name,
-                'action' => $action,
-                'ip_address' => $_SERVER['REMOTE_ADDR'] ?? null
-            ]);
-        }
+        UserLog::create([
+            'user_id' => $user->getId(),
+            'user_name' => $user->name,
+            'action' => $action,
+            'ip_address' => $_SERVER['REMOTE_ADDR'] ?? null,
+        ]);
     }
 }

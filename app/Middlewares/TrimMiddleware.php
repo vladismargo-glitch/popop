@@ -1,13 +1,16 @@
 <?php
 namespace Middlewares;
+
 use Src\Request;
-class TrimMiddleware
+
+final class TrimMiddleware
 {
-    public function handle(Request $request)
+    public function handle(Request $request): Request
     {
-        foreach ($request->all() as $key => $value) {
-            $request->set($key, is_string($value) ? trim($value) :
-                $value);
+        foreach ($request->all() as $field => $value) {
+            if ($field !== 'password' && $field !== 'csrf_token' && is_string($value)) {
+                $request->set($field, trim($value, " \t\r\n\v"));
+            }
         }
         return $request;
     }

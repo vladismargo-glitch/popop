@@ -1,0 +1,14 @@
+{
+    "name": "vladismargo-glitch/collect",
+    "description": "Small typed operations on PHP arrays",
+    "version": "1.0.0",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "Popop\\Collections\\": "src/"
+        }
+    }
+}

@@ -1,39 +1,46 @@
 <?php
 namespace Src;
 
-use Error;
-use FastRoute\RouteCollector;
-use FastRoute\RouteParser\Std;
 use FastRoute\DataGenerator\MarkBased;
 use FastRoute\Dispatcher\MarkBased as Dispatcher;
+use FastRoute\RouteCollector;
+use FastRoute\RouteParser\Std;
 use Src\Traits\SingletonTrait;
 
-class Route
+final class Route
 {
     use SingletonTrait;
 
     private string $currentRoute = '';
-    private $currentHttpMethod;
+    private string|array $currentHttpMethod;
     private string $prefix = '';
+    private string $groupPrefix = '';
     private RouteCollector $routeCollector;
-
-    public static function add($httpMethod, string $route, array $action): self
-    {
-        self::single()->routeCollector->addRoute($httpMethod, $route, $action);
-        self::single()->currentHttpMethod = $httpMethod;
-        self::single()->currentRoute = $route;
-        return self::single();
-    }
-
-    public static function group(string $prefix, callable $callback): void
-    {
-        self::single()->routeCollector->addGroup($prefix, $callback);
-        Middleware::single()->group($prefix, $callback);
-    }
 
     private function __construct()
     {
         $this->routeCollector = new RouteCollector(new Std(), new MarkBased());
+    }
+
+    public static function add(string|array $httpMethod, string $route, array $action): self
+    {
+        $router = self::single();
+        $router->currentRoute = $router->groupPrefix . $route;
+        $router->currentHttpMethod = $httpMethod;
+        $router->routeCollector->addRoute($httpMethod, $router->currentRoute, $action);
+        return $router;
+    }
+
+    public static function group(string $prefix, callable $callback): void
+    {
+        $router = self::single();
+        $previous = $router->groupPrefix;
+        $router->groupPrefix .= $prefix;
+        try {
+            $callback();
+        } finally {
+            $router->groupPrefix = $previous;
+        }
     }
 
     public function setPrefix(string $value = ''): self
@@ -44,7 +51,7 @@ class Route
 
     public function redirect(string $url): void
     {
-        header('Location: ' . $this->getUrl($url));
+        header('Location: ' . $this->getUrl($url), true, ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' ? 303 : 302);
     }
 
     public function getUrl(string $url): string
@@ -52,7 +59,19 @@ class Route
         return $this->prefix . $url;
     }
 
-    public function middleware(...$middlewares): self
+    private function path(): string
+    {
+        $uri = rawurldecode(explode('?', $_SERVER['REQUEST_URI'] ?? '/', 2)[0]);
+        return $this->prefix !== '' && !str_starts_with($uri, $this->prefix . '/')
+            ? '' : substr($uri, strlen($this->prefix));
+    }
+
+    public function isApi(): bool
+    {
+        return $this->path() === '/api' || str_starts_with($this->path(), '/api/');
+    }
+
+    public function middleware(string ...$middlewares): self
     {
         Middleware::single()->add($this->currentHttpMethod, $this->currentRoute, $middlewares);
         return $this;
@@ -60,32 +79,33 @@ class Route
 
     public function start(): void
     {
-        // Fetch method and URI from somewhere
-        $httpMethod = $_SERVER['REQUEST_METHOD'];
-        $uri = $_SERVER['REQUEST_URI'];
-        // Strip query string (?foo=bar) and decode URI
-        if (false !== $pos = strpos($uri, '?')) {
-            $uri = substr($uri, 0, $pos);
+        $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+        $uri = $this->path();
+        $dispatcher = new Dispatcher($this->routeCollector->getData());
+        $info = $dispatcher->dispatch($method, $uri);
+        if ($info[0] === Dispatcher::NOT_FOUND) {
+            throw new HttpException('Страница не найдена', 404);
         }
-        $uri = rawurldecode($uri);
-    $uri = substr($uri, strlen($this->prefix));
- $dispatcher = new Dispatcher($this->routeCollector->getData());
- $routeInfo = $dispatcher->dispatch($httpMethod, $uri);
- switch ($routeInfo[0]) {
-     case Dispatcher::NOT_FOUND:
-         throw new Error('NOT_FOUND');
-     case Dispatcher::METHOD_NOT_ALLOWED:
-         throw new Error('METHOD_NOT_ALLOWED');
-     case Dispatcher::FOUND:
-         $handler = $routeInfo[1];
-         $vars = array_values($routeInfo[2]);
-//Вызываем обработку всех Middleware
-         $vars[] = Middleware::single()->go($httpMethod, $uri, new
-         Request());
-         $class = $handler[0];
-         $action = $handler[1];
-         call_user_func([new $class, $action], ...$vars);
-         break;
+        if ($info[0] === Dispatcher::METHOD_NOT_ALLOWED) {
+            header('Allow: ' . implode(', ', $info[1]));
+            throw new HttpException('Метод не поддерживается', 405);
+        }
+
+        $request = new Request();
+        if ($this->isApi()) {
+            $request->readJson();
+        }
+        $request = Middleware::single()->go($method, $uri, $request, $this->isApi());
+        if ($request === null) {
+            return;
+        }
+
+        [$class, $action] = $info[1];
+        $response = (new $class())->$action(...[...array_values($info[2]), $request]);
+        if ($response instanceof JsonResponse) {
+            $response->send();
+        } elseif ($response !== null) {
+            echo $response;
         }
     }
 }

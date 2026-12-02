@@ -1,24 +1,22 @@
 <?php
 namespace Validators;
 
+use DateTimeImmutable;
+use Popop\Statistics\AgeStatistics;
 use Src\Validator\AbstractValidator;
 
-class AgeValidator extends AbstractValidator
+final class AgeValidator extends AbstractValidator
 {
-    protected string $message = 'Возраст должен быть не менее :min лет';
+    protected string $message = 'Дата рождения должна соответствовать возрасту от 14 до 120 лет';
 
     public function rule(): bool
     {
-        if (empty($this->value)) {
-            return true;
+        $date = is_string($this->value) ? AgeStatistics::birthDate($this->value) : null;
+        $today = new DateTimeImmutable('today');
+        if ($date === null || $date > $today) {
+            return false;
         }
-
-        $minAge = $this->args[0] ?? 18;
-
-        $birthDate = new \DateTime($this->value);
-        $today = new \DateTime();
-        $age = $today->diff($birthDate)->y;
-
-        return $age >= $minAge;
+        $age = $date->diff($today)->y;
+        return $age >= 14 && $age <= 120;
     }
 }

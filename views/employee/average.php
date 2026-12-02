@@ -6,7 +6,7 @@
         <div class="stat-label">Всего сотрудников</div>
     </div>
     <div class="stat-card">
-        <div class="stat-number"><?= $averageAge ?></div>
+        <div class="stat-number"><?= $averageAge ?? '—' ?></div>
         <div class="stat-label">Средний возраст (лет)</div>
     </div>
 </div>
@@ -26,7 +26,7 @@
         <tr>
             <td><?= htmlspecialchars($dept['name']) ?></td>
             <td><?= $dept['count'] ?></td>
-            <td><?= $dept['average'] ?> лет</td>
+            <td><?= $dept['average'] === null ? '—' : $dept['average'] . ' лет' ?></td>
         </tr>
     <?php endforeach; ?>
     </tbody>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="tests/bootstrap.php" cacheDirectory=".phpunit.cache" stderr="true"
+         colors="true" failOnWarning="true" failOnRisky="true">
+    <testsuites>
+        <testsuite name="Отдел кадров"><directory>tests</directory></testsuite>
+    </testsuites>
+</phpunit>

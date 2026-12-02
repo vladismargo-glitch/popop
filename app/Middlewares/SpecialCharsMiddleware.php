@@ -1,13 +1,18 @@
 <?php
 namespace Middlewares;
+
+use Src\HttpException;
 use Src\Request;
-class SpecialCharsMiddleware
+
+final class SpecialCharsMiddleware
 {
-    public function handle(Request $request):Request
+    public function handle(Request $request): Request
     {
-        foreach ($request->all() as $key => $value) {
-            $request->set($key, is_string($value) ?
-                htmlspecialchars($value) : $value);
+        foreach ($request->all() as $value) {
+            if ($value !== null && (!is_scalar($value) || (is_string($value)
+                && (!mb_check_encoding($value, 'UTF-8') || str_contains($value, "\0"))))) {
+                throw new HttpException('Недопустимый формат поля', 400);
+            }
         }
         return $request;
     }

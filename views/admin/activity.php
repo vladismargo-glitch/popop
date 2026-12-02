@@ -1,8 +1,29 @@
 <h2>Статистика активности пользователей</h2>
 
+<div class="action-buttons">
+    <a href="<?= app()->route->getUrl('/admin/activity-report') ?>" class="btn btn-primary">Экспортировать отчёт в CSV</a>
+    <a href="<?= app()->route->getUrl('/admin/export-logs') ?>" class="btn btn-secondary">Экспортировать журнал аудита</a>
+</div>
+<h3>Сводка по пользователям</h3>
+<div class="table-responsive">
+    <table class="table">
+        <thead><tr><th>Пользователь</th><th>Входы</th><th>Выходы</th><th>Последнее событие</th></tr></thead>
+        <tbody>
+        <?php foreach ($summary as $row): ?>
+        <tr>
+            <td><?= htmlspecialchars($row->user_name) ?></td>
+            <td><?= (int) $row->logins ?></td>
+            <td><?= (int) $row->logouts ?></td>
+            <td><?= htmlspecialchars($row->last_event) ?></td>
+        </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+</div>
+
 <div class="activity-header">
     <h3>Последние 100 записей</h3>
-    <a href="<?= app()->route->getUrl('/admin/export-logs') ?>" class="btn btn-info">Экспорт всех логов в CSV</a>
+
 </div>
 
 <table class="table">

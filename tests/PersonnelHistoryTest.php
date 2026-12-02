@@ -1,0 +1,36 @@
+<?php
+declare(strict_types=1);
+
+use Illuminate\Database\Capsule\Manager;
+use Model\Employee;
+use Model\EmployeeStatus;
+use PHPUnit\Framework\TestCase;
+use Service\PersonnelHistory;
+
+final class PersonnelHistoryTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        Manager::connection()->disconnect();
+        (require dirname(__DIR__) . '/database/schema.php')(Manager::schema());
+        (require dirname(__DIR__) . '/database/demo.php')();
+    }
+
+    public function testTransfersAndStatusChangesAreRecordedWithoutDuplicates(): void
+    {
+        $employee = Employee::firstOrFail();
+        $newStatus = (int) EmployeeStatus::where('status_name', 'В отпуске')->value('id');
+
+        $employee->update(['position' => 'Старший преподаватель', 'department_id' => 2]);
+        PersonnelHistory::record($employee, $newStatus);
+        PersonnelHistory::record($employee, $newStatus);
+
+        ['positions' => $positions, 'statuses' => $statuses] = PersonnelHistory::forEmployee($employee);
+        self::assertCount(2, $positions);
+        self::assertSame('Старший преподаватель', $positions[0]->position);
+        self::assertSame('Учебная часть', $positions[0]->department_name);
+        self::assertNull($positions[0]->end_date);
+        self::assertSame($positions[0]->start_date, $positions[1]->end_date);
+        self::assertSame(['В отпуске', 'Работает'], $statuses->pluck('status_name')->all());
+    }
+}

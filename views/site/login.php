@@ -1,4 +1,7 @@
 <h2>Авторизация</h2>
+<?php if (!empty($restored)): ?>
+    <div class="alert alert-success" role="status">Данные восстановлены. Войдите снова.</div>
+<?php endif; ?>
 
 <?php if (isset($message)): ?>
     <div class="alert alert-danger">

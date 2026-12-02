@@ -3,27 +3,16 @@ namespace Validators;
 
 use Src\Validator\AbstractValidator;
 
-class LengthValidator extends AbstractValidator
+final class LengthValidator extends AbstractValidator
 {
-    protected string $message = 'Длина поля :field должна быть от :min до :max символов';
+    protected string $message = 'Недопустимая длина поля :field';
 
     public function rule(): bool
     {
-        if (empty($this->value)) {
+        if ($this->value === null || $this->value === '') {
             return true;
         }
-
-        $min = $this->args[0] ?? 0;
-        $max = $this->args[1] ?? 255;
-        $length = mb_strlen($this->value, 'UTF-8');
-
-        $this->messageKeys = [
-            ":value" => $this->value,
-            ":field" => $this->field,
-            ":min" => $min,
-            ":max" => $max
-        ];
-
-        return $length >= $min && $length <= $max;
+        $length = is_string($this->value) ? mb_strlen($this->value) : -1;
+        return $length >= (int) $this->args[0] && $length <= (int) $this->args[1];
     }
 }
