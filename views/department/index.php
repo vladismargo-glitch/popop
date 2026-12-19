@@ -1,7 +1,7 @@
 <h2>Управление подразделениями</h2>
 
 <?php if (app()->auth::user()->hasRole('hr') || app()->auth::user()->hasRole('admin')): ?>
-    <a href="<?= app()->route->getUrl('/departments/create') ?>" class="btn btn-success">➕ Добавить подразделение</a>
+    <a href="<?= app()->route->getUrl('/departments/create') ?>" class="btn btn-success">Добавить подразделение</a>
 <?php endif; ?>
 
 <?php if ($departments->isEmpty()): ?>
@@ -10,7 +10,6 @@
     <table class="table">
         <thead>
         <tr>
-            <th>ID</th>
             <th>Название</th>
             <th>Тип</th>
             <th>Кол-во сотрудников</th>
@@ -20,7 +19,6 @@
         <tbody>
         <?php foreach ($departments as $department): ?>
             <tr>
-                <td><?= $department->id ?></td>
                 <td><?= htmlspecialchars($department->name) ?></td>
                 <td>
                     <?= htmlspecialchars(\Model\Department::TYPES[$department->type] ?? $department->type) ?>
@@ -35,7 +33,7 @@
                         <form action="<?= app()->route->getUrl('/departments/destroy') ?>" method="post" style="display: inline-block;">
                             <input type="hidden" name="csrf_token" value="<?= app()->auth::generateCSRF() ?>">
                             <input type="hidden" name="id" value="<?= $department->id ?>">
-                            <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Удалить подразделение? Все сотрудники будут откреплены!')">🗑️</button>
+                            <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Удалить подразделение? Все сотрудники будут откреплены!')">Удалить</button>
                         </form>
                     <?php endif; ?>
                 </td>

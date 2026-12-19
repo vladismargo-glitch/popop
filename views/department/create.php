@@ -9,7 +9,7 @@
 
     <div class="form-group">
         <label class="form-label">Название подразделения</label>
-        <input type="text" name="name" class="form-control" required>
+        <input type="text" name="name" class="form-control" maxlength="120" required>
     </div>
 
     <div class="form-group">

@@ -22,26 +22,29 @@ final class UserController
         return new View('user.create', ['employees' => $this->availableEmployees()]);
     }
 
-    public function store(Request $request): View|string
+    public function store(Request $request): ?View
     {
         $role = $request->get('role');
         $employeeId = $this->employeeId($request);
-        $error = match (true) {
-            $employeeId === false => 'Выберите существующую карточку сотрудника.',
-            !is_string($role) => 'Выберите роль.',
-            default => (new Accounts())->create($request->all(), $role, $employeeId),
-        };
+        if ($employeeId === false) {
+            $error = 'Выберите существующую карточку сотрудника.';
+        } elseif (!is_string($role)) {
+            $error = 'Выберите роль.';
+        } else {
+            $accounts = new Accounts();
+            $error = $accounts->create($request->all(), $role, $employeeId);
+        }
         if ($error !== null) {
             http_response_code(422);
             return new View('user.create', ['employees' => $this->availableEmployees(), 'message' => $error]);
         }
         app()->route->redirect('/users');
-        return '';
+        return null;
     }
 
-    public function linkEmployee(Request $request): View|string
+    public function linkEmployee(Request $request): ?View
     {
-        $user = User::find($request->get('id')) ?? throw new HttpException('Пользователь не найден', 404);
+        $user = $this->user($request);
         $message = null;
         if ($request->method === 'POST') {
             $employeeId = $this->employeeId($request);
@@ -51,7 +54,7 @@ final class UserController
                 try {
                     $user->update(['employee_id' => $employeeId]);
                     app()->route->redirect('/users');
-                    return '';
+                    return null;
                 } catch (UniqueConstraintViolationException) {
                     $message = 'Эта карточка уже связана с другим аккаунтом.';
                 }
@@ -83,21 +86,28 @@ final class UserController
 
     private function manageableUser(Request $request): User
     {
-        $user = User::find($request->get('id'));
-        if (!$user) {
-            throw new HttpException('Пользователь не найден', 404);
-        }
+        $user = $this->user($request);
         if ($user->id === Auth::user()->getId() || $user->hasRole('admin')) {
             throw new HttpException('Эту учётную запись нельзя изменить этим действием', 403);
         }
         return $user;
     }
 
+    private function user(Request $request): User
+    {
+        $id = filter_var($request->get('id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        return User::find($id ?: null) ?? throw new HttpException('Пользователь не найден', 404);
+    }
+
     private function availableEmployees(?User $user = null)
     {
+        $linkedEmployees = User::query()->whereNotNull('employee_id')->select('employee_id');
+        if ($user !== null) {
+            $linkedEmployees->where('id', '<>', $user->id);
+        }
+
         return Employee::query()
-            ->whereNotIn('id', User::query()->whereNotNull('employee_id')
-                ->when($user, static fn ($query) => $query->where('id', '<>', $user->id))->select('employee_id'))
+            ->whereNotIn('id', $linkedEmployees)
             ->orderBy('last_name')->orderBy('first_name')->get();
     }
 

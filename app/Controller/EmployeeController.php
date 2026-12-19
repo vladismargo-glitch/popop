@@ -20,14 +20,24 @@ final class EmployeeController
 {
     public function index(Request $request): View
     {
-        $employees = (new EmployeeDirectory())->query($request)->withExists('photo')->get();
+        $directory = new EmployeeDirectory();
+        $query = $directory->query($request);
+        $employees = $query->withExists('photo')->get();
+
         $grouped = $request->get('group') === 'department';
+        $groups = [['title' => '', 'employees' => $employees]];
+        if ($grouped) {
+            $groups = [];
+            foreach ($employees->groupBy('department_id') as $group) {
+                $groups[] = [
+                    'title' => $group->first()->department?->name ?? 'Без подразделения',
+                    'employees' => $group,
+                ];
+            }
+        }
+
         return new View('employee.index', [
-            'groups' => $grouped
-                ? $employees->groupBy('department_id')->mapWithKeys(static fn ($group, $id) => [
-                    $id => ['title' => $group->first()->department?->name ?? 'Без подразделения', 'employees' => $group],
-                ])->all()
-                : [['title' => '', 'employees' => $employees]],
+            'groups' => $groups,
             'departments' => $this->departments(),
             'search' => $request->get('q') ?? $request->get('search') ?? '',
             'departmentId' => $request->get('department_id'),
@@ -41,7 +51,7 @@ final class EmployeeController
         return $this->form(new Employee());
     }
 
-    public function store(Request $request): View|string
+    public function store(Request $request): ?View
     {
         return $this->save(new Employee(), $request);
     }
@@ -51,19 +61,21 @@ final class EmployeeController
         return $this->form($this->employee($request));
     }
 
-    public function update(Request $request): View|string
+    public function update(Request $request): ?View
     {
         return $this->save($this->employee($request), $request);
     }
 
     public function transferForm(Request $request): View
     {
+        $employee = $this->employee($request);
+        $this->checkTransfer($employee);
         return new View('employee.transfer', [
-            'employee' => $this->employee($request), 'departments' => $this->departments(),
+            'employee' => $employee, 'departments' => $this->departments(),
         ]);
     }
 
-    public function transfer(Request $request): View|string
+    public function transfer(Request $request): ?View
     {
         $employee = $this->employee($request);
         $validator = new Validator($request->all(), ['department_id' => ['required', 'department']]);
@@ -73,13 +85,18 @@ final class EmployeeController
                 'employee' => $employee, 'departments' => $this->departments(), 'message' => $validator->message(),
             ]);
         }
-        Manager::connection()->transaction(static function () use ($employee, $request): void {
+        $departmentId = (int) $request->get('department_id');
+        Manager::connection()->transaction(function () use ($employee, $departmentId): void {
             $locked = Employee::whereKey($employee->id)->lockForUpdate()->firstOrFail();
-            $locked->update(['department_id' => (int) $request->get('department_id')]);
+            $this->checkTransfer($locked);
+            if ((int) $locked->department_id === $departmentId) {
+                throw new HttpException('Сотрудник уже находится в этом подразделении', 422);
+            }
+            $locked->update(['department_id' => $departmentId]);
             PersonnelHistory::record($locked);
         }, 3);
         app()->route->redirect('/employees');
-        return '';
+        return null;
     }
 
     public function history(Request $request): View
@@ -92,10 +109,25 @@ final class EmployeeController
     {
         $statistics = new AgeStatistics();
         $today = new DateTimeImmutable('today');
-        $all = $statistics->summarize(Employee::pluck('birth_date')->all(), $today);
-        $groups = Department::with('employees:id,department_id,birth_date')->orderBy('name')->get()
-            ->map(static fn (Department $department): array => ['name' => $department->name]
-                + $statistics->summarize($department->employees->pluck('birth_date')->all(), $today));
+        $employees = (new EmployeeDirectory())->query(new Request([]))->get()
+            ->where('current_status', '!=', 'Уволен');
+        $all = $statistics->summarize($employees->pluck('birth_date')->all(), $today);
+        $departments = $this->departments();
+        $groups = [];
+        foreach ($departments as $department) {
+            $birthDates = $employees->where('department_id', $department->id)->pluck('birth_date')->all();
+            $summary = $statistics->summarize($birthDates, $today);
+            $groups[] = [
+                'name' => $department->name,
+                'count' => $summary['count'],
+                'average' => $summary['average'],
+            ];
+        }
+        $unassigned = $employees->whereNull('department_id');
+        if ($unassigned->isNotEmpty()) {
+            $summary = $statistics->summarize($unassigned->pluck('birth_date')->all(), $today);
+            $groups[] = ['name' => 'Без подразделения', 'count' => $summary['count'], 'average' => $summary['average']];
+        }
 
         return new View('employee.average', [
             'averageAge' => $all['average'],
@@ -125,19 +157,21 @@ final class EmployeeController
 
     public function export(): void
     {
-        $rows = Employee::with('department')->lazyById()->map(static fn (Employee $employee): array => [
-            $employee->id, $employee->last_name, $employee->first_name, $employee->patronymic,
+        $rows = (new EmployeeDirectory())->query(new Request([]))->reorder()->lazyById()->map(static fn (Employee $employee): array => [
+            $employee->last_name, $employee->first_name, $employee->patronymic,
             $employee->gender === 'male' ? 'Мужской' : 'Женский', $employee->birth_date, $employee->address,
-            $employee->position, $employee->department?->name, $employee->created_at,
+            $employee->position, $employee->department?->name, $employee->current_status ?? 'Работает',
         ]);
         CsvExport::send('employees_' . date('Y-m-d'), [
-            'ID', 'Фамилия', 'Имя', 'Отчество', 'Пол', 'Дата рождения', 'Адрес', 'Должность', 'Подразделение', 'Дата создания',
+            'Фамилия', 'Имя', 'Отчество', 'Пол', 'Дата рождения', 'Адрес', 'Должность', 'Подразделение', 'Статус',
         ], $rows);
     }
 
     private function form(Employee $employee, ?string $message = null, ?int $statusId = null): View
     {
-        return new View('employee.form', compact('employee', 'message') + [
+        return new View('employee.form', [
+            'employee' => $employee,
+            'message' => $message,
             'departments' => $this->departments(),
             'statuses' => EmployeeStatus::orderBy('id')->get(),
             'statusId' => $statusId ?? PersonnelHistory::currentStatus($employee),
@@ -151,10 +185,19 @@ final class EmployeeController
 
     private function employee(Request $request): Employee
     {
-        return Employee::find($request->get('id')) ?? throw new HttpException('Сотрудник не найден', 404);
+        $id = filter_var($request->get('id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        return Employee::find($id ?: null) ?? throw new HttpException('Сотрудник не найден', 404);
     }
 
-    private function save(Employee $employee, Request $request): View|string
+    private function checkTransfer(Employee $employee): void
+    {
+        $status = EmployeeStatus::find(PersonnelHistory::currentStatus($employee));
+        if ($status?->status_name === 'Уволен') {
+            throw new HttpException('Уволенного сотрудника нельзя перевести', 422);
+        }
+    }
+
+    private function save(Employee $employee, Request $request): ?View
     {
         $fields = array_intersect_key($request->all(), array_flip($employee->getFillable()));
         $file = $request->files()['photo'] ?? null;
@@ -164,18 +207,18 @@ final class EmployeeController
             'birth_date' => ['date', 'age'], 'address' => ['required', 'length:1,255'],
             'position' => ['required', 'length:1,120'], 'department_id' => ['department'], 'photo' => ['photo'],
         ]);
-        $submittedStatus = $request->get('status_id');
+        $submittedStatus = $employee->exists ? $request->get('status_id') : null;
         $statusId = $submittedStatus === null ? null : filter_var($submittedStatus, FILTER_VALIDATE_INT, [
             'options' => ['min_range' => 1],
         ]);
         if ($statusId === false || ($statusId !== null && !EmployeeStatus::whereKey($statusId)->exists())) {
             http_response_code(422);
-            $employee->fill($fields);
+            $employee->fill(array_filter($fields, 'is_string'));
             return $this->form($employee, 'Выберите статус из списка.');
         }
         if ($validator->fails()) {
             http_response_code(422);
-            $employee->fill($fields);
+            $employee->fill(array_filter($fields, 'is_string'));
             return $this->form($employee, $validator->message(), $statusId);
         }
 
@@ -196,6 +239,6 @@ final class EmployeeController
             }
         }, 3);
         app()->route->redirect('/employees');
-        return '';
+        return null;
     }
 }

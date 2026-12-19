@@ -1,7 +1,10 @@
 <?php
 namespace Controller;
 
+use Illuminate\Database\Capsule\Manager;
 use Model\Department;
+use Service\PersonnelHistory;
+use Src\HttpException;
 use Src\Request;
 use Src\View;
 use Src\Validator\Validator;
@@ -18,9 +21,14 @@ final class DepartmentController
         return new View('department.create');
     }
 
-    public function store(Request $request): View|string
+    public function store(Request $request): ?View
     {
-        $validator = new Validator($request->all(), [
+        $data = [
+            'name' => $request->get('name'),
+            'type' => $request->get('type'),
+        ];
+
+        $validator = new Validator($data, [
             'name' => ['required', 'length:1,120'],
             'type' => ['choice:' . implode(',', array_keys(Department::TYPES))],
         ]);
@@ -29,25 +37,25 @@ final class DepartmentController
             return new View('department.create', ['message' => $validator->message()]);
         }
 
-        Department::create(['name' => $request->get('name'), 'type' => $request->get('type')]);
+        Department::create($data);
         app()->route->redirect('/departments');
-        return '';
+        return null;
     }
 
     public function destroy(Request $request): void
     {
-        $department = Department::find($request->get('id'));
-        if ($department) {
-            \Illuminate\Database\Capsule\Manager::connection()->transaction(static function () use ($department): void {
-                $department->employees()->lockForUpdate()->chunkById(100, static function ($employees): void {
-                    foreach ($employees as $employee) {
-                        $employee->update(['department_id' => null]);
-                        \Service\PersonnelHistory::record($employee);
-                    }
-                });
-                $department->delete();
-            });
+        $id = filter_var($request->get('id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $department = Department::find($id ?: null);
+        if (!$department) {
+            throw new HttpException('Подразделение не найдено', 404);
         }
+        Manager::connection()->transaction(static function () use ($department): void {
+            foreach ($department->employees()->lockForUpdate()->lazyById(100) as $employee) {
+                $employee->update(['department_id' => null]);
+                PersonnelHistory::record($employee);
+            }
+            $department->delete();
+        });
         app()->route->redirect('/departments');
     }
 }

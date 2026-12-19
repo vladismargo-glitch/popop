@@ -2,10 +2,14 @@
 declare(strict_types=1);
 
 use Illuminate\Database\Capsule\Manager;
+use Controller\EmployeeController;
+use Model\Department;
 use Model\Employee;
 use Model\EmployeeStatus;
 use PHPUnit\Framework\TestCase;
 use Service\PersonnelHistory;
+use Src\HttpException;
+use Src\Request;
 
 final class PersonnelHistoryTest extends TestCase
 {
@@ -32,5 +36,19 @@ final class PersonnelHistoryTest extends TestCase
         self::assertNull($positions[0]->end_date);
         self::assertSame($positions[0]->start_date, $positions[1]->end_date);
         self::assertSame(['В отпуске', 'Работает'], $statuses->pluck('status_name')->all());
+    }
+
+    public function testDismissedEmployeeCannotBeTransferred(): void
+    {
+        $employee = Employee::firstOrFail();
+        $department = Department::where('id', '!=', $employee->department_id)->firstOrFail();
+        $dismissed = (int) EmployeeStatus::where('status_name', 'Уволен')->value('id');
+        PersonnelHistory::record($employee, $dismissed);
+
+        $this->expectException(HttpException::class);
+        $this->expectExceptionCode(422);
+        (new EmployeeController())->transfer(new Request([
+            'id' => $employee->id, 'department_id' => (string) $department->id,
+        ], 'POST'));
     }
 }

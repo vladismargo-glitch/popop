@@ -9,25 +9,25 @@
 
     <div class="form-group">
         <label class="form-label">Имя</label>
-        <input type="text" name="name" class="form-control" required>
+        <input type="text" name="name" class="form-control" maxlength="120" required>
     </div>
 
     <div class="form-group">
         <label class="form-label">Логин</label>
-        <input type="text" name="login" class="form-control" required>
+        <input type="text" name="login" class="form-control" minlength="3" maxlength="80" required>
     </div>
 
     <div class="form-group">
         <label class="form-label">Пароль</label>
-        <input type="password" name="password" class="form-control" required>
+        <input type="password" name="password" class="form-control" minlength="8" maxlength="72" required>
     </div>
 
     <div class="form-group">
         <label class="form-label">Роль</label>
         <select name="role" class="form-control">
-            <option value="guest">👤 Гость</option>
-            <option value="hr" selected>📋 HR-специалист</option>
-            <option value="admin">👑 Администратор</option>
+            <option value="guest">Гость</option>
+            <option value="hr" selected>HR-специалист</option>
+            <option value="admin">Администратор</option>
         </select>
     </div>
 

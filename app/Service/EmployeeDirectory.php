@@ -21,6 +21,11 @@ final class EmployeeDirectory
         }
 
         $query = Employee::query()->with('department')->orderBy('last_name')->orderBy('first_name')->orderBy('id');
+        $query->addSelect(['current_status' => \Model\EmployeeStatus::query()
+            ->select('employee_statuses.status_name')
+            ->join('employee_status_links', 'employee_status_links.status_id', '=', 'employee_statuses.id')
+            ->whereColumn('employee_status_links.employee_id', 'employees.id')
+            ->orderByDesc('employee_status_links.id')->limit(1)]);
         if ($department !== '') {
             $query->where('department_id', (int) $department);
         }

@@ -30,7 +30,7 @@
     </div>
 
     <div class="btn-group">
-        <button type="submit" class="btn btn-primary">Перевести</button>
+        <button type="submit" class="btn btn-primary" <?= $departments->where('id', '!=', $employee->department_id)->isEmpty() ? 'disabled' : '' ?>>Перевести</button>
         <a href="<?= app()->route->getUrl('/employees') ?>" class="btn btn-secondary">Отмена</a>
     </div>
 </form>

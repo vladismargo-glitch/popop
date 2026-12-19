@@ -5,21 +5,7 @@
 
 <?php if (isset($message)): ?>
     <div class="alert alert-danger">
-        <?php
-        $errors = json_decode($message, true);
-        if (is_array($errors)) {
-            foreach ($errors as $field => $errorMessages) {
-                $fieldName = match($field) {
-                    'login' => 'Логин',
-                    'password' => 'Пароль',
-                    default => $field
-                };
-                echo '• <strong>' . $fieldName . '</strong>: ' . implode(', ', $errorMessages) . '<br>';
-            }
-        } else {
-            echo htmlspecialchars($message);
-        }
-        ?>
+        <?= htmlspecialchars($message) ?>
     </div>
 <?php endif; ?>
 

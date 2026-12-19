@@ -13,28 +13,31 @@ final class SiteController
         return new View('site.index');
     }
 
-    public function signup(Request $request): View|string
+    public function signup(Request $request): ?View
     {
-        if ($request->method === 'POST') {
-            $error = (new Accounts())->create($request->all(), 'guest');
-            if ($error !== null) {
-                http_response_code(422);
-                return new View('site.signup', ['message' => $error]);
-            }
-            app()->route->redirect('/login');
-            return '';
+        if ($request->method !== 'POST') {
+            return new View('site.signup');
         }
-        return new View('site.signup');
+
+        $accounts = new Accounts();
+        $error = $accounts->create($request->all(), 'guest');
+        if ($error !== null) {
+            http_response_code(422);
+            return new View('site.signup', ['message' => $error]);
+        }
+
+        app()->route->redirect('/login');
+        return null;
     }
 
-    public function login(Request $request): View|string
+    public function login(Request $request): ?View
     {
         if ($request->method === 'GET' || $request->method === 'HEAD') {
             return new View('site.login', ['restored' => $request->get('restored') === '1']);
         }
         if (Auth::attempt($request->all())) {
             app()->route->redirect('/');
-            return '';
+            return null;
         }
         http_response_code(422);
         return new View('site.login', ['message' => 'Неправильные логин или пароль']);

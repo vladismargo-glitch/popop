@@ -49,16 +49,23 @@ $fields = [
             <?php endforeach; ?>
         </select>
     </label>
-    <label class="form-group">
-        <span class="form-label">Статус сотрудника</span>
-        <select name="status_id" class="form-control" required>
-            <?php foreach ($statuses as $status): ?>
-                <option value="<?= (int) $status->id ?>" <?= $statusId === (int) $status->id ? 'selected' : '' ?>>
-                    <?= htmlspecialchars($status->status_name) ?>
-                </option>
-            <?php endforeach; ?>
-        </select>
-    </label>
+    <?php if ($editing): ?>
+        <label class="form-group">
+            <span class="form-label">Статус сотрудника</span>
+            <select name="status_id" class="form-control" required>
+                <?php foreach ($statuses as $status): ?>
+                    <option value="<?= (int) $status->id ?>" <?= $statusId === (int) $status->id ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($status->status_name) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+    <?php else: ?>
+        <label class="form-group">
+            <span class="form-label">Статус сотрудника</span>
+            <input class="form-control" value="Работает" readonly>
+        </label>
+    <?php endif; ?>
     <label class="form-group">
         <span class="form-label">Фотография (JPEG или PNG, до 2 МБ)</span>
         <input type="file" name="photo" accept="image/jpeg,image/png" class="form-control">

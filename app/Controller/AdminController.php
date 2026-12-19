@@ -2,7 +2,9 @@
 namespace Controller;
 
 use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Query\Builder;
 use Model\Setting;
+use Model\User;
 use Model\UserLog;
 use Service\BackupSnapshot;
 use Service\CsvExport;
@@ -19,7 +21,6 @@ final class AdminController
         'site_email' => 'hr@example.test',
         'site_phone' => '+7 (000) 000-00-00',
         'site_address' => '',
-        'maintenance_mode' => '0',
     ];
 
     public function activity(): View
@@ -27,25 +28,27 @@ final class AdminController
         return new View('admin.activity', [
             'summary' => $this->activitySummary()->get(),
             'logs' => UserLog::orderByDesc('id')->limit(100)->get(),
+            'userLogins' => User::pluck('login', 'id'),
         ]);
     }
 
     public function activityReport(): void
     {
+        $userLogins = User::pluck('login', 'id');
         $rows = $this->activitySummary()->cursor()->map(static fn ($row): array => [
-            $row->user_id, $row->user_name, $row->logins, $row->logouts, $row->last_event,
+            $row->user_name, $userLogins[$row->user_id] ?? '', $row->logins, $row->logouts, $row->last_event,
         ]);
         CsvExport::send('activity_report_' . date('Y-m-d'), [
-            'ID пользователя', 'Пользователь', 'Входы', 'Выходы', 'Последнее событие',
+            'Пользователь', 'Логин', 'Входы', 'Выходы', 'Последнее событие',
         ], $rows);
     }
 
-    private function activitySummary(): \Illuminate\Database\Query\Builder
+    private function activitySummary(): Builder
     {
         return UserLog::query()->toBase()
             ->select('user_id', 'user_name')
-            ->selectRaw('SUM(CASE WHEN action = ? THEN 1 ELSE 0 END) AS logins', ['login'])
-            ->selectRaw('SUM(CASE WHEN action = ? THEN 1 ELSE 0 END) AS logouts', ['logout'])
+            ->selectRaw('COUNT(CASE WHEN action = ? THEN 1 END) AS logins', ['login'])
+            ->selectRaw('COUNT(CASE WHEN action = ? THEN 1 END) AS logouts', ['logout'])
             ->selectRaw('MAX(created_at) AS last_event')
             ->groupBy('user_id', 'user_name')->orderByDesc('last_event')->orderBy('user_id');
     }
@@ -55,21 +58,24 @@ final class AdminController
         (new BackupSnapshot())->download();
     }
 
-    public function restore(Request $request): View|string
+    public function restore(Request $request): ?View
     {
         if ($request->method === 'GET' || $request->method === 'HEAD') {
             return new View('admin.restore');
         }
 
         $file = $request->files()['backup'] ?? [];
-        if ($request->get('confirm_restore') !== 'yes' || ($file['error'] ?? null) !== UPLOAD_ERR_OK
-            || !is_string($file['tmp_name'] ?? null) || !is_uploaded_file($file['tmp_name'])) {
+        $confirmed = $request->get('confirm_restore') === 'yes';
+        $uploaded = ($file['error'] ?? null) === UPLOAD_ERR_OK;
+        $path = $file['tmp_name'] ?? null;
+        if (!$confirmed || !$uploaded || !is_string($path) || !is_uploaded_file($path)) {
             http_response_code(422);
             return new View('admin.restore', ['message' => 'Выберите файл допустимого размера и подтвердите замену данных.']);
         }
 
         try {
-            (new BackupSnapshot())->restore($file['tmp_name']);
+            $backup = new BackupSnapshot();
+            $backup->restore($path);
         } catch (HttpException $error) {
             http_response_code($error->getCode());
             return new View('admin.restore', ['message' => $error->getMessage()]);
@@ -77,7 +83,7 @@ final class AdminController
 
         Auth::logout();
         app()->route->redirect('/login?restored=1');
-        return '';
+        return null;
     }
 
     public function exportLogs(): void
@@ -158,7 +164,7 @@ final class AdminController
         return new View('admin.settings', compact('settings'));
     }
 
-    public function saveSettings(Request $request): View|string
+    public function saveSettings(Request $request): ?View
     {
         $settings = array_intersect_key($request->all(), self::DEFAULTS);
         $validator = new Validator($settings, [
@@ -166,12 +172,11 @@ final class AdminController
             'site_email' => ['required', 'length:1,254', 'email'],
             'site_phone' => ['length:1,30'],
             'site_address' => ['length:1,255'],
-            'maintenance_mode' => ['choice:0,1'],
         ]);
         if ($validator->fails()) {
             http_response_code(422);
             return new View('admin.settings', [
-                'settings' => $settings, 'message' => $validator->message(), 'type' => 'danger',
+                'settings' => array_filter($settings, 'is_string'), 'message' => $validator->message(), 'type' => 'danger',
             ]);
         }
         Manager::connection()->transaction(static function () use ($settings): void {
@@ -180,6 +185,6 @@ final class AdminController
             }
         });
         app()->route->redirect('/admin/settings');
-        return '';
+        return null;
     }
 }

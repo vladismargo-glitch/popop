@@ -36,7 +36,7 @@ final class SiteTest extends TestCase
         ], 'POST'));
         $user = User::where('login', 'test.hr')->first();
 
-        self::assertSame('', $response);
+        self::assertNull($response);
         self::assertSame(303, http_response_code());
         self::assertSame('guest', $user->role);
         self::assertNotSame($password, $user->password);
@@ -66,7 +66,7 @@ final class SiteTest extends TestCase
             'login' => $user->login, 'password' => 'ValidPassword',
         ], 'POST'));
 
-        self::assertSame('', $response);
+        self::assertNull($response);
         self::assertSame(303, http_response_code());
         self::assertSame($user->getId(), Auth::user()->getId());
         self::assertSame('login', UserLog::first()->action);

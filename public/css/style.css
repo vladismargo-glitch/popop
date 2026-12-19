@@ -203,6 +203,7 @@ body {
 }
 
 .form-group {
+    display: block;
     margin-bottom: 15px;
 }
 
@@ -318,6 +319,17 @@ textarea.form-control {
 .filter-form select {
     flex: 1;
     min-width: 150px;
+}
+
+.filter-form label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.filter-form input[type="checkbox"] {
+    flex: none;
+    min-width: 0;
 }
 
 .text-muted {

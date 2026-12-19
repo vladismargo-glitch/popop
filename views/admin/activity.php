@@ -7,11 +7,12 @@
 <h3>Сводка по пользователям</h3>
 <div class="table-responsive">
     <table class="table">
-        <thead><tr><th>Пользователь</th><th>Входы</th><th>Выходы</th><th>Последнее событие</th></tr></thead>
+        <thead><tr><th>Пользователь</th><th>Логин</th><th>Входы</th><th>Выходы</th><th>Последнее событие</th></tr></thead>
         <tbody>
         <?php foreach ($summary as $row): ?>
         <tr>
             <td><?= htmlspecialchars($row->user_name) ?></td>
+            <td><?= htmlspecialchars($userLogins[$row->user_id] ?? '—') ?></td>
             <td><?= (int) $row->logins ?></td>
             <td><?= (int) $row->logouts ?></td>
             <td><?= htmlspecialchars($row->last_event) ?></td>
@@ -28,8 +29,8 @@
 
 <table class="table">
     <thead>
-    <th>ID</th>
     <th>Пользователь</th>
+    <th>Логин</th>
     <th>Действие</th>
     <th>IP адрес</th>
     <th>Время</th>
@@ -37,8 +38,8 @@
     <tbody>
     <?php foreach ($logs as $log): ?>
         <tr>
-            <td><?= $log->id ?></td>
-            <td><?= htmlspecialchars($log->user_name) ?> (ID: <?= $log->user_id ?>)</td>
+            <td><?= htmlspecialchars($log->user_name) ?></td>
+            <td><?= htmlspecialchars($userLogins[$log->user_id] ?? '—') ?></td>
             <td>
                 <?php if ($log->action == 'login'): ?>
                     <span class="action-login">Вход</span>

@@ -3,7 +3,7 @@
 <div class="stats-grid">
     <div class="stat-card">
         <div class="stat-number"><?= $totalEmployees ?></div>
-        <div class="stat-label">Всего сотрудников</div>
+        <div class="stat-label">Всего действующих сотрудников</div>
     </div>
     <div class="stat-card">
         <div class="stat-number"><?= $averageAge ?? '—' ?></div>

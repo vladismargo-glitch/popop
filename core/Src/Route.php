@@ -11,8 +11,8 @@ final class Route
 {
     use SingletonTrait;
 
-    private string $currentRoute = '';
-    private string|array $currentHttpMethod;
+    private int $currentRouteId = 0;
+    private array $routeMiddlewares = [];
     private string $prefix = '';
     private string $groupPrefix = '';
     private RouteCollector $routeCollector;
@@ -25,9 +25,11 @@ final class Route
     public static function add(string|array $httpMethod, string $route, array $action): self
     {
         $router = self::single();
-        $router->currentRoute = $router->groupPrefix . $route;
-        $router->currentHttpMethod = $httpMethod;
-        $router->routeCollector->addRoute($httpMethod, $router->currentRoute, $action);
+        $routeId = ++$router->currentRouteId;
+        $router->routeCollector->addRoute($httpMethod, $router->groupPrefix . $route, [
+            'id' => $routeId,
+            'action' => $action,
+        ]);
         return $router;
     }
 
@@ -73,7 +75,7 @@ final class Route
 
     public function middleware(string ...$middlewares): self
     {
-        Middleware::single()->add($this->currentHttpMethod, $this->currentRoute, $middlewares);
+        $this->routeMiddlewares[$this->currentRouteId] = $middlewares;
         return $this;
     }
 
@@ -92,16 +94,23 @@ final class Route
         }
 
         $request = new Request();
-        if ($this->isApi()) {
+        $api = $this->isApi();
+        if ($api) {
             $request->readJson();
         }
-        $request = Middleware::single()->go($method, $uri, $request, $this->isApi());
+        $handler = $info[1];
+        $middlewares = $this->routeMiddlewares[$handler['id']] ?? [];
+        $middleware = new Middleware();
+        $request = $middleware->go($request, $middlewares, $api);
         if ($request === null) {
             return;
         }
 
-        [$class, $action] = $info[1];
-        $response = (new $class())->$action(...[...array_values($info[2]), $request]);
+        [$class, $action] = $handler['action'];
+        $arguments = array_values($info[2]);
+        $arguments[] = $request;
+        $controller = new $class();
+        $response = $controller->$action(...$arguments);
         if ($response instanceof JsonResponse) {
             $response->send();
         } elseif ($response !== null) {

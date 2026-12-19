@@ -22,7 +22,7 @@
     <div class="form-group">
         <label class="form-label">Контактный email</label>
         <input type="email" name="site_email" class="form-control"
-               value="<?= htmlspecialchars($settings['site_email'] ?? 'hr@company.ru') ?>">
+               value="<?= htmlspecialchars($settings['site_email'] ?? 'hr@company.ru') ?>" required>
     </div>
 
     <div class="form-group">
@@ -34,15 +34,6 @@
     <div class="form-group">
         <label class="form-label">Адрес организации</label>
         <textarea name="site_address" class="form-control" rows="2"><?= htmlspecialchars($settings['site_address'] ?? 'г. Москва, ул. Примерная, д. 1') ?></textarea>
-    </div>
-
-    <div class="form-group">
-        <label class="form-label">Режим обслуживания</label>
-        <select name="maintenance_mode" class="form-control">
-            <option value="0" <?= ($settings['maintenance_mode'] ?? '0') == '0' ? 'selected' : '' ?>>Обычный режим</option>
-            <option value="1" <?= ($settings['maintenance_mode'] ?? '0') == '1' ? 'selected' : '' ?>>Режим обслуживания</option>
-        </select>
-        <small>В режиме обслуживания доступ к системе получают только администраторы</small>
     </div>
 
     <div class="btn-group">
